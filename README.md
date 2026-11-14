@@ -33,7 +33,7 @@ Notably, we introduce scarcity weighting which prioritizes slots that are harder
 
 
 ### Scoring
-Agents utilize a time-to-arrival scoring methodology. Where the time to arrival is calculated as $t = t_m + \frac{d}{v_{\text{cruise}}}$, where $t_m$ is the current time since the beginning of the mission, $d$, the current euclidean distance from the agent to the target, and $v_{\text{cruise}}$, the cruise velocity of the agent (as specified by the class).
+Agents utilize a time-to-arrival scoring methodology. Where the time to arrival is calculated as $`t = t_m + \frac{d}{v_{\text{cruise}}}`$, where $`t_m`$ is the current time since the beginning of the mission, $d$, the current euclidean distance from the agent to the target, and $`v_{\text{cruise}}`$, the cruise velocity of the agent (as specified by the class).
 
 Additionally, we weight a target's importance using two factors, a linear weight $V$ representing how much the task is worth, and an exponential term $\tau$ representing the scale of time decay. Without the linear component, every score would be worth the same at equal distance and time zero. Without the time decay term, the model would lack a sense of *urgency* between two generic targets. 
 
@@ -69,10 +69,13 @@ Each agent in a connected network will eventually complete the full census of it
 
 The naive scoring generated from before is multiplied by an exponential of the relative scarcity of the slot relative to an "average slot". 
 
-We consider the ratio of the number of agents able to fill a slot requiring some capability $r$, $n_r$, and the number of slots requiring $r$, $d_r$. This of course has units of agents/slots. To eliminate the units which become render comparison between missions inconsistent, this ratio is divided by the ratio of total agents to total slots. Thus, this pseudo-scarcity is given by
-$$a_r = \frac{n_r / d_r}{N / D},$$ with an important caveat: it is inverted relative to the idea of scarcity.
+We consider the ratio of the number of agents able to fill a slot requiring some capability $r$, $`n_r`$, and the number of slots requiring $r$, $`d_r`$. This of course has units of agents/slots. To eliminate the units which become render comparison between missions inconsistent, this ratio is divided by the ratio of total agents to total slots. Thus, this pseudo-scarcity is given by
 
-$a_r$ is large when a slot has many agents available to bid on it, and small when it has few, thus we might refer to it as an *abundance* parameter.
+$$a_r = \frac{n_r / d_r}{N / D},$$
+
+with an important caveat: it is inverted relative to the idea of scarcity.
+
+$`a_r`$ is large when a slot has many agents available to bid on it, and small when it has few, thus we might refer to it as an *abundance* parameter.
 
 The proper weighting of this scarcity weight is paramount; too small and the agents are not incentivized to give up closer targets, too great and all agents will go to the scarcest slots, completely disregarding the naive score. We determine this weighting $k$ from an empirical sweep over possible values. The full scarcity weighting formula is
 
@@ -83,7 +86,10 @@ and the full score of one slot is given by
 $$\text{score}_{scarce} = V e^{-(t/\tau + ka_r)} $$
 
 Considering the aforementioned census sharing during auctioning, each agents scarcity weighting at the start of the auction in the worst-case (no census information on other agents) is
-$$w_r = \exp\left(- k \frac{1 / d_r}{1/D} \right) = \exp\left(-k \frac{D}{d_r} \right),$$ which is the minimum of this weight as $n_r / N \leq 1$. Relating to the system, this acts as a penalty to more uncertain early bids, but creates rebidding and rescoring as drones increase their bids later, leading to marginally more rounds than other approaches.
+
+$$w_r = \exp\left(- k \frac{1 / d_r}{1/D} \right) = \exp\left(-k \frac{D}{d_r} \right),$$
+
+which is the minimum of this weight as $`n_r / N \leq 1`$. Relating to the system, this acts as a penalty to more uncertain early bids, but creates rebidding and rescoring as drones increase their bids later, leading to marginally more rounds than other approaches.
 
 ### Versioned Bids
 Naive CBAA never requires agents to release previously held bids, as bids are required to monotonically decrease. The scarcity scoring introduces the need to release a bid that an agent holds as it learns of a rarer slot.
@@ -95,14 +101,14 @@ Note that the auction in the theoretical worst case necessarily converges in fin
 Two bugs formed in the first implementation which are noteworthy:
 
 1. **Phantom Bids, October 23, commit 27b608f.**
-Version never updated when an agent was outbid. Suppose an agent $A$ makes an initial bid (score = 0.6, version = 1) on slot $S_1$. This bid is transmitted to $C$ and $C$ records it in its `winners` and `latest` table. Now, $B$ outbids $A$ on $S_1,$ $A$ hears this and drops the slot. Before this reaches $C$, $B$ moves to a different slot, $S_2$, $C$ still holds the original bid from $A$. This bid is then transmitted back to $A$, $A$ sees the version of its own bid and merges it into its `winners` table as the version is the same as its current version.
+Version never updated when an agent was outbid. Suppose an agent $A$ makes an initial bid (score = 0.6, version = 1) on slot $`S_1`$. This bid is transmitted to $C$ and $C$ records it in its `winners` and `latest` table. Now, $B$ outbids $A$ on $`S_1,`$ $A$ hears this and drops the slot. Before this reaches $C$, $B$ moves to a different slot, $`S_2`$, $C$ still holds the original bid from $A$. This bid is then transmitted back to $A$, $A$ sees the version of its own bid and merges it into its `winners` table as the version is the same as its current version.
     &nbsp;
     This caused all tables to end in agreement, but filled with slots that were not held by the corresponding agents of the bids. It affected 16 of 720 test runs with scarcity weighting.
     &nbsp;
     The solution was to simply bump version number whenever an agent is outscored on its held slot.
 &nbsp;
 2. **Out-of-order bids, November 3, commit 5dc0de7**
-With random delay introduced, stale bids could arrive after fresh bids. Suppose agent $A$ places bid (score = 0.5, version=3) on slot $S_1$; agent $B$ records this, changes `winners[S_1] = (0.5, v3)`and `latest[A.id] = 3`. Agent $A$ then bids on slot $S_2$ with (0.7, v4). The second bid, arrives to $B$ faster than the update to `latest`. $B$ updates `latest[A.id] = 4` but does not prune the previous bid `winners[S_1]`. Any subsequent bid lower than 0.5 on $S_1$ is rejected as it cannot beat the stale bid from $A$. 
+With random delay introduced, stale bids could arrive after fresh bids. Suppose agent $A$ places bid (score = 0.5, version=3) on slot $`S_1`$; agent $B$ records this, changes `winners[S_1] = (0.5, v3)`and `latest[A.id] = 3`. Agent $A$ then bids on slot $`S_2`$ with (0.7, v4). The second bid, arrives to $B$ faster than the update to `latest`. $B$ updates `latest[A.id] = 4` but does not prune the previous bid `winners[S_1]`. Any subsequent bid lower than 0.5 on $`S_1`$ is rejected as it cannot beat the stale bid from $A$. 
 &nbsp;
   The solution is to simply prune all entries in `winners` where the version is lower than the current version.
 
@@ -113,7 +119,7 @@ $k=0.1$ was chosen by varying $k$ over ten different values, running each auctio
     <img width="610" src="experiments/docs/figures/k_sweep.png" alt="k sweep">
   </p>
 
-To eliminate selection bias in the choice of $k$, the auction was run on 2000 new instances at $k = \{0.0, 0.1\}$. The summary is listed below:
+To eliminate selection bias in the choice of $k$, the auction was run on 2000 new instances at $`k = \lbrace 0.0, 0.1\rbrace `$. The summary is listed below:
 
 | Setup | % opt, k = 0 | k = 0.1 | Gap closed | Slots filled | Rounds |
 |---|---|---|---|---|---|
@@ -124,7 +130,10 @@ To eliminate selection bias in the choice of $k$, the auction was run on 2000 ne
 
 
 We define the gap closed as
-$$\text{gap closed} = \frac{\text{score}_{\text{scarce}} - \text{score}_{\text{naive}}}{\text{score}_H - \text{score}_{\text{naive}}}.$$ Where each score is the sum total of filled slots scored at mission start by the naive scoring (not utilizing scarcity). The ratio of the gaps between the naive and scarce scores and the naive and hungarian optimal scores.
+
+$$\text{gap closed} = \frac{\text{score}_{\text{scarce}} - \text{score}_{\text{naive}}}{\text{score}_H - \text{score}_{\text{naive}}}.$$
+
+Where each score is the sum total of filled slots scored at mission start by the naive scoring (not utilizing scarcity). The ratio of the gaps between the naive and scarce scores and the naive and hungarian optimal scores.
 
 The increase in score comes almost entirely from filling more slots. In 41.6% of instances scarcity weighting fills at least one more slot than plain CBAA, and in 1.3% it fills fewer. In the remaining 57% of instances, the number of slots filled does not change and we find the average score decreases by a modest 0.10 percentage points of optimal. When scarcity weighting only permutes the agent-target pairs, agents are sometimes reassigned from targets they score highest.
 
@@ -157,18 +166,18 @@ Dynamics of the agents are added to consider how dynamically changing position o
 ### Dynamics
 Each agent is considered as a kinematic point mass in the two-dimensional plane. 
 
-Fixed wings follow the standard coordinated turn model given by $a_{lat} = g\tan\phi$ and $\dot\chi = a_{lat}/v$, where $\phi$ is the bank angle and $\chi$ the course angle. The rate of change of bank is never greater than the roll rate limit $\dot\phi_{max}$, and agents never fly slower than $v_{min}$. 
+Fixed wings follow the standard coordinated turn model given by $`a_{lat} = g\tan\phi`$ and $`\dot\chi = a_{lat}/v`$, where $\phi$ is the bank angle and $\chi$ the course angle. The rate of change of bank is never greater than the roll rate limit $`\dot\phi_{max}`$, and agents never fly slower than $`v_{min}`$. 
 
-Multirotors can hover and their acceleration is limited by their maximum tilt, $g\tan\phi_{max}$.
+Multirotors can hover and their acceleration is limited by their maximum tilt, $`g\tan\phi_{max}`$.
 
 ### Guidance
 
-Guidance dictates $\mathbf{a} = (\mathbf{v}_{des} - \mathbf{v})/\tau_g$.
-The guidance time constant $\tau_g$ is chosen so that $\tau_g  = \phi_{max}/{\dot \phi_{max}}$. That is, the time required for an agent to go from level to its maximum bank angle at its maximum roll rate. 
+Guidance dictates $`\mathbf{a} = (\mathbf{v}_{des} - \mathbf{v})/\tau_g`$.
+The guidance time constant $`\tau_g`$ is chosen so that $`\tau_g  = \phi_{max}/{\dot \phi_{max}}`$. That is, the time required for an agent to go from level to its maximum bank angle at its maximum roll rate. 
 
- Multirotors fly directly to the target, brake, then hover over it. Speed is taken to be the minimum of cruise speed, the kinematically-derived fastest braking speed, $v = \sqrt{2a_b d}$, where $a_b = 0.8 |a_{min}|$ (arbitrary safety padding),  and the critically damped speed, $v = \frac{d}{4 \tau_g}$, where $\tau_g$ is the same velocity time constant. Far from the target the minimum is the cruise speed, then transitions into the fastest braking speed, then the critically damped speed, so as to not overshoot the target.
+ Multirotors fly directly to the target, brake, then hover over it. Speed is taken to be the minimum of cruise speed, the kinematically-derived fastest braking speed, $`v = \sqrt{2a_b d}`$, where $`a_b = 0.8 |a_{min}|`$ (arbitrary safety padding),  and the critically damped speed, $`v = \frac{d}{4 \tau_g}`$, where $`\tau_g`$ is the same velocity time constant. Far from the target the minimum is the cruise speed, then transitions into the fastest braking speed, then the critically damped speed, so as to not overshoot the target.
  
-Fixed-wing agents orbit the target using vector-field path following (Beard & McLain, 2012). Their speed is given similarly by the minimum of cruise speed and the fastest braking speed down to the loiter speed, $v = \sqrt{v_{loiter}^2 + 2a_b(d-R)}$, using the same tolerance of $a_b = 0.8|a_{min}|$. The agents orbit their target at a radius of $R = 1.4\,v^2/a_{lat, max}$ and a speed of $1.25 v_{min}$; both margins were chosen rather than tuned.
+Fixed-wing agents orbit the target using vector-field path following (Beard & McLain, 2012). Their speed is given similarly by the minimum of cruise speed and the fastest braking speed down to the loiter speed, $`v = \sqrt{v_{loiter}^2 + 2a_b(d-R)}`$, using the same tolerance of $`a_b = 0.8|a_{min}|`$. The agents orbit their target at a radius of $`R = 1.4\,v^2/a_{lat, max}`$ and a speed of $`1.25 v_{min}`$; both margins were chosen rather than tuned.
 
 If the agent is unassigned, `agent.getDestination()` returns the centroid of slots open in its table (targets with two open slots are counted twice). If no such slots exist, the method returns None, which is handled in `agent.step()` by loitering/hovering in place depending on the agent spec.
 
@@ -202,7 +211,11 @@ The visualizer (`sim/`) replays a recorded mission in matplotlib, with slots und
   - All auction information is shared truly locally, with a Channel class representing only the physics of delivering messages to another independent system.
   - Termination of the auction occurs with an "omniscient observer", that is no disagreement in information exists between agents. Specifically, the winners table (slots assigned to bids), latest table (version of last heard message from each agent), and census table (the capabilities of every agent in the swarm) agree for all agents for a period of $\text{max message delay} + 1$ rounds.
   
-    This is a defensible simplification, as naive and sophisticated methods exist for determining the end of an auction in a distributed system. Choi et al. (Choi et al., 2009) demonstrate that the theoretical maximum bound for convergence is $$\text{min} \{\text{slots}, \text{agents} \} \times \text{network diameter}$$ in auctions with synchronous rounds and atemporal bids. 
+    This is a defensible simplification, as naive and sophisticated methods exist for determining the end of an auction in a distributed system. Choi et al. (Choi et al., 2009) demonstrate that the theoretical maximum bound for convergence is
+    
+    $$\text{min} \lbrace \text{slots}, \text{agents} \rbrace  \times \text{network diameter}$$
+    
+    in auctions with synchronous rounds and atemporal bids.
   
     Sophisticated methods include Dijkstra–Scholten acknowledgment trees and Safra’s algorithm, which decrease such termination acknowledgement costs. Notably, all such methods require consistent channels between agents, auction termination under packet loss is non-trivial.
 
