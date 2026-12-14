@@ -20,6 +20,7 @@ from swarm.models import (
     AgentConfig,
     AgentState,
     Bid,
+    Capability,
     Frame,
     Latest,
     Message,
@@ -69,6 +70,9 @@ class Agent:
             r: 1
             for r in self.my_roles
         }                                             # count of observed number of roles for scoring
+        self.options_per_cap: dict[Capability, int]   #
+        self.options_count: dict[int, int] = {
+        }                                             # how many slot options does an agent id have
         self.census_to_share: bool = True             # true if agent's table has changed since last sent
         self.scarcity_k = scarcity_k                  # how much do you weight the scarcity scoring
         self.reconsider: bool = False                 # ensures the auction does not take an early exit when k != 0
@@ -199,6 +203,7 @@ class Agent:
             t_id: self.makeScore(target)
             for t_id, target in mission_data.targets_by_id.items()
         }
+
         # total number of slots for the auction
         total_slots = sum(
             len(slots) for slots in mission_data.slots_by_role.values())
@@ -286,10 +291,19 @@ class Agent:
 
     def receive(self, messages: list[Message[Payload]]):
         census_grew = self.updateCensus(messages)
+        old_winners = dict(self.winners)                 # save the winners table for comparison
         self.mergeLatest(messages)
-        self.updateWinners(messages)                           # update winners from message list
-        self.consensusPhase()                                  # check if you are still assigned
-        self.reconsider = census_grew and self.scarcity_k != 0 # if the census grew you must reconsider next round, if k=0 default to standard CBAA
+        self.updateWinners(messages)                     # update winners from message list
+        reconsider_as_score_went_down: bool = False
+        for slot, bid in old_winners.items():
+            if self.winners.get(
+                    slot,
+                    None) is None or bid.score > self.winners[slot].score:
+                reconsider_as_score_went_down = True
+        self.consensusPhase()                            # check if you are still assigned
+        self.reconsider = (
+            census_grew or reconsider_as_score_went_down
+        ) and self.scarcity_k != 0                       # if the census grew you must reconsider next round, if k=0 default to standard CBAA
 
     def getDestination(self, mission_data: MissionData) -> ThreeVector | None:
         """
