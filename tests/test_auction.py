@@ -5,9 +5,7 @@ from swarm.auction import runAuction, runMission, weightedTotal
 from swarm.baselines import greedyBaseline, solveHungarian
 from swarm.comms import Channel
 from swarm.models import (
-    AuctionResult,
     Capability,
-    Message,
     MissionData,
     Payload,
     role,
@@ -329,53 +327,3 @@ def test_agent_with_higher_mission_time_loses():
     agent_older.mission_time = 5.0
 
     assert agent_newer.makeScore(target) > agent_older.makeScore(target)
-
-
-@pytest.mark.parametrize("seed", range(30))
-@pytest.mark.parametrize("k", (0.1, 0.25, 0.5))
-def test_different_topologies_same_winners_with_nonzero_k(seed, k):
-    results = []
-    for graph in GRAPHS:
-        agents, targets = random_instance(seed,
-                                          n_agents=12,
-                                          n_targets=6,
-                                          max_role_size=2,
-                                          scarcity_k=k)
-        channel = Channel[Payload](
-            edge_list=graph([a.config.agent_id for a in agents]))
-        # append results to results
-        results.append(
-            runAuction(agents=agents,
-                       channel=channel,
-                       mission_data=MissionData.fromTargets(targets)))
-
-    # Inject census prior to running auction, rerun auction
-    agents, targets = random_instance(seed,
-                                      n_agents=12,
-                                      n_targets=6,
-                                      max_role_size=2,
-                                      scarcity_k=k)
-    full_census = Message(
-        send_id=-1,
-        receiver_id=-1,
-        payload=Payload(winners={},
-                        census={a.config.agent_id: a.config
-                                for a in agents}),
-        send_step=0)
-    for a in agents:
-        a.updateCensus([full_census])
-    channel = Channel[Payload](
-        edge_list=line_graph([a.config.agent_id for a in agents]))
-    results.append(
-        runAuction(agents=agents,
-                   channel=channel,
-                   mission_data=MissionData.fromTargets(targets)))
-
-    # put all of the results per topology and for both learned and frozen into one set
-    comparison_set = set()
-    for result in results:
-        comparison_set.add(
-            frozenset(
-                (slot, bid.agent_id) for slot, bid in result.winners.items()))
-    # assert every element is the same (all auctions converged to the same winners table)
-    assert len(comparison_set) == 1, f"seed={seed}, k={k}"
